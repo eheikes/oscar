@@ -51,7 +51,7 @@
     "svelte-check": "^4.7.6",
     "ts-standard": "^12.0.0",
     "typescript": "^6.0.3",
-    "vite": "^8.3.5"
+    "vite": "^8.4.4"
   },
   "standard": {
     "ignore": [
