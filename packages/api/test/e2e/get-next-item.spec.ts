@@ -106,6 +106,23 @@ describe('GET /items/:typeId', () => {
         })
     })
 
+    it('should still apply label weights when some items have no due date', async () => {
+      const base = { type_id: 'task', created_at: new Date('2024-05-31T00:00:00.000Z'), updated_at: new Date('2024-05-31T00:00:00.000Z') }
+      const plain = { ...base, id: 'bdb76fb4-98aa-4b48-bb9c-fc647199e09f', title: 'Plain', due: new Date('2024-06-10T00:00:00.000Z') }
+      const urgent = { ...base, id: '2400b74e-3d59-4fcc-9d5f-3a0ad46a2066', title: 'Urgent', due: new Date('2024-06-12T00:00:00.000Z') }
+      const noDue = { ...base, id: '440c6edb-0489-4a51-bd51-5c301be888f7', title: 'No due date', due: null }
+      await db('items').insert([plain, urgent, noDue])
+      await db('item_labels').insert({ item_id: urgent.id, label_id: 'urgent' })
+
+      await authedRequest(app).get('/items/next?type=task&count=3')
+        .expect(200)
+        .then(response => {
+          // Urgent is due 2 days later, but its label moves it 5 days earlier.
+          expect(response.body.map((result: { item: { id: string } }) => result.item.id)).toEqual([urgent.id, plain.id, noDue.id])
+          expect(response.body[2].reason).toEqual('This item has no due date.')
+        })
+    })
+
     it('should choose an overdue busywork item if an important item was just worked on', async () => {
       const testItem1 = { // completed item
         id: 'bdb76fb4-98aa-4b48-bb9c-fc647199e09f',

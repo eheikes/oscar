@@ -726,11 +726,14 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
   }
 
   // Go through the results and calculate weights and reasons for each item based on the decision logic.
+  // For tasks, the weight is based on the due date (in days), so earlier-due items come first.
   const msPerDay = 86400000 // 1000ms * 60s * 60m * 24h
-  const nearFuture = Date.now() * msPerDay * 14
-  const farFuture = Date.now() * msPerDay * 100
-  const lastItemDate = new Date(result[result.length - 1].due ?? farFuture)
-  const daysSinceLastItem = lastItemDate.getTime() / msPerDay + (10 * 365) // only used for tasks
+  const nowInDays = Date.now() / msPerDay
+  const nearFuture = nowInDays + 14 // treat items without a due date as due in 2 weeks
+  const farFuture = nowInDays + 100
+  const lastItem = result[result.length - 1]
+  const lastItemDate = lastItem.due === null ? farFuture : new Date(lastItem.due).getTime() / msPerDay
+  const daysSinceLastItem = lastItemDate + (10 * 365) // only used for tasks; keeps the weights positive
   let response: NextItemWithWeight[] = []
   for (const item of result) {
     const labels = await getItemLabels(item.id)
