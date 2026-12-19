@@ -73,6 +73,8 @@ The API is also an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so A
 
 It uses the Streamable HTTP transport, statelessly: every request is a `POST`, there are no sessions, and responses are plain JSON. `GET` and `DELETE` return `405`.
 
+CORS is turned off for `/mcp` (`CORS_ALLOWED_ORIGIN` doesn't apply to it), so MCP clients that run in a web page can't use it. Desktop, CLI, and hosted clients (Claude Code, the Claude apps, claude.ai) don't need CORS.
+
 ### Tools and prompts
 
 | Tool | What it does |

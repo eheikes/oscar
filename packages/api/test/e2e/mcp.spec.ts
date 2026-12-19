@@ -82,6 +82,23 @@ describe('MCP endpoint', () => {
       await request(app).delete('/mcp').set('mock-token', createMockToken()).expect(405)
     })
 
+    it('should not allow cross-origin requests from browsers', async () => {
+      // Even from the origin that's allowed for the rest of the API.
+      const origin = config.CORS_ALLOWED_ORIGIN === '' ? 'https://example.com' : config.CORS_ALLOWED_ORIGIN
+      const preflight = await request(app).options('/mcp')
+        .set('Origin', origin)
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'authorization, content-type')
+      expect(preflight.headers['access-control-allow-origin']).toBeUndefined()
+      const response = await request(app).post('/mcp')
+        .set('Origin', origin)
+        .set('mock-token', createMockToken())
+        .set('Accept', accept)
+        .send({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+      expect(response.status).toBe(200)
+      expect(response.headers['access-control-allow-origin']).toBeUndefined()
+    })
+
     it('should return 406 if the client does not accept JSON and SSE', async () => {
       await request(app).post('/mcp')
         .set('mock-token', createMockToken())
@@ -140,7 +157,6 @@ describe('MCP endpoint', () => {
         bearer_methods_supported: ['header'],
         resource_name: 'OSCAR'
       })
-      expect(response.headers['access-control-allow-origin']).toBe('*')
     })
   })
 

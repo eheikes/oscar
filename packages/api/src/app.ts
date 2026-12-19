@@ -62,17 +62,18 @@ app.use(bodyParser.json())
 
 app.set('x-powered-by', false)
 
-// MCP clients can run in any browser origin. They authenticate with bearer tokens, not cookies.
-if (isMcpEnabled()) {
-  app.use([mcpPath, ...protectedResourceMetadataPaths], cors({
-    origin: '*',
-    allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Mcp-Protocol-Version'],
-    exposedHeaders: ['WWW-Authenticate']
-  }))
-}
-app.use(cors({
+// No CORS for the MCP endpoint: its clients (Claude, etc.) don't run in a browser page,
+// so browsers shouldn't let other websites call it.
+const apiCors = cors({
   origin: config.CORS_ALLOWED_ORIGIN === '' ? false : config.CORS_ALLOWED_ORIGIN
-}))
+})
+app.use((req, res, next) => {
+  if (req.path === mcpPath) {
+    next()
+    return
+  }
+  apiCors(req, res, next)
+})
 app.use(cookieParser())
 /* eslint-disable @typescript-eslint/no-misused-promises -- async middleware is supported by Express v5 */
 app.use(configureAuth) // adds /login, /logout, and /callback routes
