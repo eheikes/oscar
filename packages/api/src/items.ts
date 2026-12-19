@@ -397,6 +397,8 @@ export const getItem = async (itemId: string): Promise<ItemWithRelations> => {
 
 const getItemsRequestSchema = z.object({
   count: z.coerce.number().int().nonnegative().default(25),
+  dueAfter: z.string().datetime({ offset: true }).optional(),
+  dueBefore: z.string().datetime({ offset: true }).optional(),
   includeDeleted: z.coerce.boolean().default(false),
   label: queryStringsSchema.optional(),
   maximumRank: z.coerce.number().optional(),
@@ -426,6 +428,12 @@ export const getItems = async (params: ParsedQs): Promise<ItemWithRelations[]> =
   }
   if (typeof parsedParams.since !== 'undefined') {
     query = query.where('created_at', '>=', parsedParams.since)
+  }
+  if (typeof parsedParams.dueAfter !== 'undefined') {
+    query = query.where('due', '>=', parsedParams.dueAfter)
+  }
+  if (typeof parsedParams.dueBefore !== 'undefined') {
+    query = query.where('due', '<', parsedParams.dueBefore)
   }
   if (typeof parsedParams.type !== 'undefined') {
     query = query.andWhere((builder) => {
@@ -521,6 +529,7 @@ export const getRetroItems = async (params: ParsedQs): Promise<ItemWithRelations
 const getNextItemRequestSchema = z.object({
   count: z.coerce.number().default(1),
   label: queryStringsSchema.optional(),
+  maxLength: z.coerce.number().nonnegative().optional(),
   type: dbStringSchema()
 }).strict()
 
@@ -559,6 +568,14 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
       this.select(raw('1')).from('items as child').whereRaw('child.parent_id = items.id').whereNull('child.deleted_at')
     })
     .limit(limit + 10) // get some extra items in case of weight adjustments
+  if (parsedParams.maxLength !== undefined) {
+    // Items with no length might still fit, so include them.
+    const maxLength = parsedParams.maxLength
+    query = query.where(builder => {
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises
+      builder.where('length', '<=', maxLength).orWhereNull('length')
+    })
+  }
   if (labels.length > 0) {
     query = query.whereExists(function () {
       // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -714,7 +731,6 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
   }
 
   // Go through the results and calculate weights and reasons for each item based on the decision logic.
-  // For tasks, the weight is based on the due date (in days), so earlier-due items come first.
   // For tasks, the weight is based on the due date (in days), so earlier-due items come first.
   const msPerDay = 86400000 // 1000ms * 60s * 60m * 24h
   const nowInDays = Date.now() / msPerDay

@@ -22,6 +22,18 @@ paths:
             default: 25
           description: Maximum number of items to return.
         - in: query
+          name: dueAfter
+          schema:
+            type: string
+            format: date-time
+          description: Filter to items due on or after this timestamp.
+        - in: query
+          name: dueBefore
+          schema:
+            type: string
+            format: date-time
+          description: Filter to items due before this timestamp.
+        - in: query
           name: includeDeleted
           schema:
             type: boolean
@@ -158,6 +170,12 @@ paths:
           style: form
           explode: true
           description: Filter candidates to items with at least one matching label.
+        - in: query
+          name: maxLength
+          schema:
+            type: number
+            minimum: 0
+          description: Filter candidates to items with at most this length (or no length).
         - in: query
           name: type
           required: true

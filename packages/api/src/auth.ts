@@ -5,6 +5,7 @@ import jwksRsa from 'jwks-rsa'
 import { getConfig, isMockAuthEnabled } from './config.js'
 import { AuthorizationError, JWTError } from './error.js'
 import { logger } from './logger.js'
+import { mcpPath, protectedResourceMetadataPaths } from './mcp/http.js'
 import { getUserById } from './users.js'
 
 declare module 'express-serve-static-core' {
@@ -47,6 +48,10 @@ export const checkAuthz = async (req: Request, _res: Response, next: NextFunctio
   next()
 }
 
+// Routes that don't need a token: the OpenID Connect routes, and the OAuth metadata for MCP clients.
+const publicPaths = ['/login', '/logout', '/callback', ...protectedResourceMetadataPaths]
+const isPublicPath = (req: Request): boolean => publicPaths.includes(req.path)
+
 // JWKS client for JWT validation
 let jwksClient: jwksRsa.JwksClient | null = null
 
@@ -88,8 +93,7 @@ export const validateJWT = async (req: Request, _res: Response, next: NextFuncti
     return next()
   }
 
-  // Skip auth validation for OpenID Connect routes
-  if (req.path === '/login' || req.path === '/logout' || req.path === '/callback') {
+  if (isPublicPath(req)) {
     return next()
   }
 
@@ -152,7 +156,8 @@ export const validateJWT = async (req: Request, _res: Response, next: NextFuncti
     const client = getJwksClient()
     const key = await client.getSigningKey(header.kid)
     const signingKey = key.getPublicKey()
-    const audience = config.OPENID_AUDIENCE
+    // Tokens for the MCP endpoint are for a separate API, so they can't be used for the rest, and vice versa.
+    const audience = req.path === mcpPath ? (config.MCP_AUDIENCE ?? config.OPENID_AUDIENCE) : config.OPENID_AUDIENCE
 
     jwtDecode.verify(token, signingKey, {
       algorithms: ['RS256'],
@@ -179,8 +184,7 @@ export const checkAllowedUsers = (req: Request, _res: Response, next: NextFuncti
     return next()
   }
 
-  // Skip auth validation for OpenID Connect routes
-  if (req.path === '/login' || req.path === '/logout' || req.path === '/callback') {
+  if (isPublicPath(req)) {
     return next()
   }
 

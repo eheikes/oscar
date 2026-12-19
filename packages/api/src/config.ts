@@ -32,6 +32,8 @@ const fields = {
   OPENID_AUDIENCE: z.string(),
   OPENID_CLIENT_SECRET: z.string(),
   OPENID_URL: z.string(),
+  MCP_AUDIENCE: z.string().url().optional(), // the MCP endpoint's public URL, and its API identifier in Auth0; enables /mcp
+  MCP_RATE_LIMITING_MAX: z.coerce.number().default(1000), // requests to /mcp per RATE_LIMITING_WINDOW
   RATE_LIMITING_WINDOW: z.coerce.number().default(15 * 60 * 1000), // 15 mins
   RATE_LIMITING_MAX: z.coerce.number().default(100),
   RATE_LIMITING_IPV6_SUBNET: z.coerce.number().default(56),

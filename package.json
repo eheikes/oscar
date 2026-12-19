@@ -28,5 +28,10 @@
     "test": "npm run test --workspaces --if-present"
   },
   "devDependencies": {},
-  "dependencies": {}
+  "dependencies": {},
+  "overrides": {
+    "@modelcontextprotocol/sdk": {
+      "zod": "^4.6.7"
+    }
+  }
 }

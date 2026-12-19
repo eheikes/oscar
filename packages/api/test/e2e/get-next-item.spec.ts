@@ -123,6 +123,22 @@ describe('GET /items/:typeId', () => {
         })
     })
 
+    it('should only include items that fit in maxLength (or have no length)', async () => {
+      const base = { type_id: 'task', due: new Date('2024-06-10T00:00:00.000Z'), created_at: new Date('2024-05-31T00:00:00.000Z'), updated_at: new Date('2024-05-31T00:00:00.000Z') }
+      const short = { ...base, id: 'bdb76fb4-98aa-4b48-bb9c-fc647199e09f', title: 'Short', length: 15 }
+      const long = { ...base, id: '2400b74e-3d59-4fcc-9d5f-3a0ad46a2066', title: 'Long', length: 90 }
+      const unknown = { ...base, id: '440c6edb-0489-4a51-bd51-5c301be888f7', title: 'Unknown', length: null }
+      await db('items').insert([short, long, unknown])
+
+      await authedRequest(app).get('/items/next?type=task&count=3&maxLength=30')
+        .expect(200)
+        .then(response => {
+          const ids = response.body.map((result: { item: { id: string } }) => result.item.id)
+          expect(ids).toHaveLength(2)
+          expect(ids).toEqual(expect.arrayContaining([short.id, unknown.id]))
+        })
+    })
+
     it('should choose an overdue busywork item if an important item was just worked on', async () => {
       const testItem1 = { // completed item
         id: 'bdb76fb4-98aa-4b48-bb9c-fc647199e09f',
