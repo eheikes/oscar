@@ -1,15 +1,19 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import ItemRow from '#lib/ItemRow.svelte';
+  import LoadingStatus from '#lib/LoadingStatus.svelte';
   import type { PageData } from './$types';
   import type { Item, ItemType, Label } from '#lib/types.js';
 
   let { data }: { data: PageData } = $props();
 
-  let items = $state<Item[]>(untrack(() => data.items ?? []));
-  let types = $state<ItemType[]>(untrack(() => data.types ?? []));
-  let labels = $state<Label[]>(untrack(() => data.labels ?? []));
-  let error = $state(untrack(() => data.itemsError ?? ''));
+  let items = $state<Item[]>([]);
+  let types = $state<ItemType[]>([]);
+  let labels = $state<Label[]>([]);
+  let error = $state('');
+  let itemsLoading = $state(true);
+  let metadataLoading = $state(true);
+  let loading = $derived(itemsLoading || metadataLoading);
   let showFilters = $state(untrack(() => data.hasFilters ?? false));
 
   // Filter state with defaults
@@ -23,20 +27,34 @@
   let filterCount = $state(untrack(() => data.selectedCount ?? 25));
 
   $effect(() => {
-    items = data.items ?? [];
-    types = data.types ?? [];
-    labels = data.labels ?? [];
-    error = data.itemsError ?? '';
-    showFilters = data.hasFilters ?? false;
+    const current = data;
+    showFilters = current.hasFilters ?? false;
 
-    filterType = data.selectedType ?? '';
-    filterLabels = data.selectedLabels ?? [];
-    filterSearch = data.selectedSearch ?? '';
-    filterIncludeDeleted = data.selectedIncludeDeleted ?? false;
-    filterIncludeIncompleteParents = data.selectedIncludeIncompleteParents ?? false;
-    filterOrderBy = data.selectedOrderBy ?? 'due';
-    filterOrderDir = data.selectedOrderDir ?? 'asc';
-    filterCount = data.selectedCount ?? 25;
+    filterType = current.selectedType ?? '';
+    filterLabels = current.selectedLabels ?? [];
+    filterSearch = current.selectedSearch ?? '';
+    filterIncludeDeleted = current.selectedIncludeDeleted ?? false;
+    filterIncludeIncompleteParents = current.selectedIncludeIncompleteParents ?? false;
+    filterOrderBy = current.selectedOrderBy ?? 'due';
+    filterOrderDir = current.selectedOrderDir ?? 'asc';
+    filterCount = current.selectedCount ?? 25;
+
+    // The data arrives in the background. Ignore any that arrives after
+    // newer data (e.g. after navigating) has replaced it.
+    itemsLoading = true;
+    metadataLoading = true;
+    void current.items.then(result => {
+      if (data !== current) return;
+      items = result.value;
+      error = result.error;
+      itemsLoading = false;
+    });
+    void current.metadata.then(result => {
+      if (data !== current) return;
+      types = result.types;
+      labels = result.labels;
+      metadataLoading = false;
+    });
   });
 
   function applyFilters(e?: SubmitEvent) {
@@ -74,81 +92,85 @@
   <button onclick={() => (showFilters = !showFilters)}>
     {showFilters ? '▲ Hide Filters' : '▼ Show Filters'}
   </button>
-  <button onclick={() => applyFilters()}>↺ Refresh</button>
+  <button onclick={() => applyFilters()} disabled={loading}>↺ Refresh</button>
 </div>
 
 {#if showFilters}
-  <form class="filters" onsubmit={applyFilters}>
-    <label>
-      Type
-      <select bind:value={filterType}>
-        <option value="">All types</option>
-        {#each types as t}
-          <option value={t.id}>{t.readable}</option>
-        {/each}
-      </select>
-    </label>
+  <form onsubmit={applyFilters}>
+    <fieldset class="filters" disabled={loading}>
+      <label>
+        Type
+        <select bind:value={filterType}>
+          <option value="">All types</option>
+          {#each types as t}
+            <option value={t.id}>{t.readable}</option>
+          {/each}
+        </select>
+      </label>
 
-    <label>
-      Label
-      <select
-        multiple
-        size={labels.length ? Math.min(10, Math.max(3, Math.ceil(labels.length / 3))) : 10}
-        onchange={(e) => {
-          filterLabels = [...e.currentTarget.selectedOptions].map(o => o.value);
-        }}
-      >
-        {#each labels as l}
-          <option value={l.id} selected={filterLabels.includes(l.id)}>
-            {l.readable}
-          </option>
-        {/each}
-      </select>
-      <span class="hint">Hold Ctrl/Cmd to select multiple</span>
-    </label>
+      <label>
+        Label
+        <select
+          multiple
+          size={labels.length ? Math.min(10, Math.max(3, Math.ceil(labels.length / 3))) : 10}
+          onchange={(e) => {
+            filterLabels = [...e.currentTarget.selectedOptions].map(o => o.value);
+          }}
+        >
+          {#each labels as l}
+            <option value={l.id} selected={filterLabels.includes(l.id)}>
+              {l.readable}
+            </option>
+          {/each}
+        </select>
+        <span class="hint">Hold Ctrl/Cmd to select multiple</span>
+      </label>
 
-    <label>
-      Search
-      <input type="text" bind:value={filterSearch} placeholder="Search titles…" />
-    </label>
+      <label>
+        Search
+        <input type="text" bind:value={filterSearch} placeholder="Search titles…" />
+      </label>
 
-    <label class="checkbox-label">
-      <input type="checkbox" bind:checked={filterIncludeDeleted} />
-      Include deleted
-    </label>
+      <label class="checkbox-label">
+        <input type="checkbox" bind:checked={filterIncludeDeleted} />
+        Include deleted
+      </label>
 
-    <label class="checkbox-label">
-      <input type="checkbox" bind:checked={filterIncludeIncompleteParents} />
-      Include incomplete parent tasks
-    </label>
+      <label class="checkbox-label">
+        <input type="checkbox" bind:checked={filterIncludeIncompleteParents} />
+        Include incomplete parent tasks
+      </label>
 
-    <label>
-      Order by
-      <select bind:value={filterOrderBy}>
-        <option value="due">Due date</option>
-        <option value="createdAt">Created</option>
-        <option value="random">Random</option>
-      </select>
-    </label>
+      <label>
+        Order by
+        <select bind:value={filterOrderBy}>
+          <option value="due">Due date</option>
+          <option value="createdAt">Created</option>
+          <option value="random">Random</option>
+        </select>
+      </label>
 
-    <label>
-      Direction
-      <select bind:value={filterOrderDir} disabled={filterOrderBy === 'random'}>
-        <option value="asc">Ascending</option>
-        <option value="desc">Descending</option>
-      </select>
-    </label>
+      <label>
+        Direction
+        <select bind:value={filterOrderDir} disabled={filterOrderBy === 'random'}>
+          <option value="asc">Ascending</option>
+          <option value="desc">Descending</option>
+        </select>
+      </label>
 
-    <label>
-      Count
-      <input type="number" bind:value={filterCount} min="1" max="500" />
-    </label>
+      <label>
+        Count
+        <input type="number" bind:value={filterCount} min="1" max="500" />
+      </label>
 
-    <button type="submit">Apply Filters</button>
+      <button type="submit">Apply Filters</button>
+    </fieldset>
   </form>
 {/if}
 
-{#if error}
+{#if loading}
+  <LoadingStatus text="Loading items…" />
+{:else if error}
   <p class="error">{error}</p>
 {:else if visibleItems.length === 0}
   <p class="status">No items found.</p>
@@ -189,6 +211,14 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     margin-bottom: 1em;
+  }
+
+  .filters {
+    min-width: 0;
+  }
+
+  .filters:disabled {
+    opacity: 0.6;
   }
 
   .filters label {

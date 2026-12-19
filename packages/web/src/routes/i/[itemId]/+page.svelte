@@ -1,21 +1,37 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import ItemRow from '#lib/ItemRow.svelte';
+  import LoadingStatus from '#lib/LoadingStatus.svelte';
   import type { PageData } from './$types';
   import type { Item, ItemType, Label } from '#lib/types.js';
 
   let { data }: { data: PageData } = $props();
 
-  let item = $state<Item | null>(untrack(() => data.item));
-  let types = $state<ItemType[]>(untrack(() => data.types ?? []));
-  let labels = $state<Label[]>(untrack(() => data.labels ?? []));
-  let error = $state(untrack(() => data.itemError ?? ''));
+  let item = $state<Item | null>(null);
+  let types = $state<ItemType[]>([]);
+  let labels = $state<Label[]>([]);
+  let error = $state('');
+  let itemLoading = $state(true);
+  let metadataLoading = $state(true);
+  let loading = $derived(itemLoading || metadataLoading);
 
   $effect(() => {
-    item = data.item;
-    types = data.types ?? [];
-    labels = data.labels ?? [];
-    error = data.itemError ?? '';
+    const current = data;
+    // The data arrives in the background. Ignore any that arrives after
+    // newer data (e.g. after navigating) has replaced it.
+    itemLoading = true;
+    metadataLoading = true;
+    void current.item.then(result => {
+      if (data !== current) return;
+      item = result.value;
+      error = result.error;
+      itemLoading = false;
+    });
+    void current.metadata.then(result => {
+      if (data !== current) return;
+      types = result.types;
+      labels = result.labels;
+      metadataLoading = false;
+    });
   });
 
   function updateItem(updated: Item) {
@@ -25,7 +41,9 @@
 
 <h1>Items</h1>
 
-{#if error}
+{#if loading}
+  <LoadingStatus text="Loading item…" />
+{:else if error}
   <p class="error">{error}</p>
 {:else if item === null}
   <p class="status">Item not found.</p>

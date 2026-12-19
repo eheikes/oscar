@@ -2,16 +2,44 @@
   import { untrack } from 'svelte';
   import type { PageData } from './$types';
   import ItemRow from '#lib/ItemRow.svelte';
-  import type { Item, NextItemResult } from '#lib/types.js';
+  import LoadingStatus from '#lib/LoadingStatus.svelte';
+  import type { Item, ItemType, Label, NextItemResult } from '#lib/types.js';
 
   let { data }: { data: PageData } = $props();
 
   // Keep a mutable copy of results so edits/soft-deletes are reflected immediately.
-  // untrack suppresses the "only captures initial value" warning; $effect handles sync.
-  let results = $state<NextItemResult[]>(untrack(() => data.results ?? []));
+  let results = $state<NextItemResult[]>([]);
+  let resultsError = $state('');
+  let types = $state<ItemType[]>([]);
+  let labels = $state<Label[]>([]);
+  let resultsLoading = $state(true);
+  let metadataLoading = $state(true);
+  let loading = $derived(resultsLoading || metadataLoading);
 
   $effect(() => {
-    results = data.results ?? [];
+    const current = data;
+    // The data arrives in the background. Ignore any that arrives after
+    // newer data (e.g. after navigating) has replaced it.
+    resultsLoading = true;
+    metadataLoading = true;
+    if (current.results === null) {
+      results = [];
+      resultsError = '';
+      resultsLoading = false;
+    } else {
+      void current.results.then(result => {
+        if (data !== current) return;
+        results = result.value;
+        resultsError = result.error;
+        resultsLoading = false;
+      });
+    }
+    void current.metadata.then(result => {
+      if (data !== current) return;
+      types = result.types;
+      labels = result.labels;
+      metadataLoading = false;
+    });
   });
 
   let formType = $state(untrack(() => data.selectedType));
@@ -42,52 +70,56 @@
 
 <h1>Choose Next Item</h1>
 
-<form onsubmit={handleFormSubmit} class="choose-form">
-  <label>
-    Type <span class="required">*</span>
-    <select required bind:value={formType}>
-      <option value="">— select type —</option>
-      {#each data.types as t}
-        <option value={t.id}>{t.readable}</option>
-      {/each}
-    </select>
-  </label>
+<form onsubmit={handleFormSubmit}>
+  <fieldset class="choose-form" disabled={loading}>
+    <label>
+      Type <span class="required">*</span>
+      <select required bind:value={formType}>
+        <option value="">— select type —</option>
+        {#each types as t}
+          <option value={t.id}>{t.readable}</option>
+        {/each}
+      </select>
+    </label>
 
-  <label>
-    Count
-    <input type="number" min="1" max="100" bind:value={formCount} />
-  </label>
+    <label>
+      Count
+      <input type="number" min="1" max="100" bind:value={formCount} />
+    </label>
 
-  <label>
-    Label
-    <select
-      multiple
-      size={data.labels.length ? Math.min(10, Math.max(3, Math.ceil(data.labels.length / 3))) : 10}
-      onchange={(e) => {
-        formLabels = [...e.currentTarget.selectedOptions].map(o => o.value);
-      }}
-    >
-      {#each data.labels as l}
-        <option value={l.id} selected={formLabels.includes(l.id)}>
-          {l.readable}
-        </option>
-      {/each}
-    </select>
-    <span class="hint">Hold Ctrl/Cmd to select multiple</span>
-  </label>
+    <label>
+      Label
+      <select
+        multiple
+        size={labels.length ? Math.min(10, Math.max(3, Math.ceil(labels.length / 3))) : 10}
+        onchange={(e) => {
+          formLabels = [...e.currentTarget.selectedOptions].map(o => o.value);
+        }}
+      >
+        {#each labels as l}
+          <option value={l.id} selected={formLabels.includes(l.id)}>
+            {l.readable}
+          </option>
+        {/each}
+      </select>
+      <span class="hint">Hold Ctrl/Cmd to select multiple</span>
+    </label>
 
-  <button type="submit">Get Items</button>
+    <button type="submit">Get Items</button>
+  </fieldset>
 </form>
 
-{#if data.resultsError}
-  <p class="error">{data.resultsError}</p>
+{#if loading}
+  <LoadingStatus text={data.results === null ? 'Loading types and labels…' : 'Choosing items…'} />
+{:else if resultsError}
+  <p class="error">{resultsError}</p>
 {:else if data.results !== null}
   {#if results.length}
     <h2>Results</h2>
     <ul class="item-list">
       {#each results as result (result.item.id)}
         <li>
-          <ItemRow item={result.item} types={data.types} labels={data.labels} onUpdate={updateItem} />
+          <ItemRow item={result.item} {types} {labels} onUpdate={updateItem} />
           {#if result.reason}
             <div class="reason">✧ {result.reason}</div>
           {/if}
@@ -114,6 +146,14 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     margin-bottom: 1.5em;
+  }
+
+  .choose-form {
+    min-width: 0;
+  }
+
+  .choose-form:disabled {
+    opacity: 0.6;
   }
 
   .choose-form label {

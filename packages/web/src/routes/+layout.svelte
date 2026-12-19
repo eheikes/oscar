@@ -66,37 +66,38 @@
   }
 </script>
 
-{#if isBootstrapped && ($authStore.isAuthenticated || page.url.pathname === '/login')}
-  <nav bind:this={navEl}>
-    <div class="nav-links">
-      {#each navLinks as link (link.href)}
-        <a
-          href={link.href}
-          aria-current={page.url.pathname === link.href ? 'page' : undefined}
-          aria-expanded={link.href === '/add' && page.url.pathname !== '/add' ? quickAddOpen : undefined}
-          onclick={link.href === '/add' ? handleAddClick : undefined}
-        >{link.label}</a>
-      {/each}
+<!--
+  The nav and page frame render right away, without waiting for the session
+  check; pages show their own loading state while their data loads. If the
+  user isn't logged in, the effect above sends them to the login page.
+-->
+<nav bind:this={navEl}>
+  <div class="nav-links">
+    {#each navLinks as link (link.href)}
+      <a
+        href={link.href}
+        aria-current={page.url.pathname === link.href ? 'page' : undefined}
+        aria-expanded={link.href === '/add' && page.url.pathname !== '/add' ? quickAddOpen : undefined}
+        onclick={link.href === '/add' ? handleAddClick : undefined}
+      >{link.label}</a>
+    {/each}
+  </div>
+  {#if $authStore.isAuthenticated}
+    <div class="nav-user">
+      <span class="user-email">{$authStore.user?.email ?? 'User'}</span>
+      <button class="logout-btn" onclick={handleLogout}>Logout</button>
     </div>
-    {#if $authStore.isAuthenticated}
-      <div class="nav-user">
-        <span class="user-email">{$authStore.user?.email ?? 'User'}</span>
-        <button class="logout-btn" onclick={handleLogout}>Logout</button>
-      </div>
-    {/if}
-  </nav>
-
-  <main>
-    {@render children()}
-  </main>
-
-  {#if quickAddOpen}
-    <QuickAddOverlay top={quickAddTop} onclose={() => { quickAddOpen = false; }} />
   {/if}
-  <Toasts />
-{:else}
-  <main class="loading">Checking session...</main>
+</nav>
+
+<main>
+  {@render children()}
+</main>
+
+{#if quickAddOpen}
+  <QuickAddOverlay top={quickAddTop} onclose={() => { quickAddOpen = false; }} />
 {/if}
+<Toasts />
 
 <style>
   :global(:root) {
@@ -217,9 +218,5 @@
     padding: 1em 1.5em;
     max-width: 1000px;
     margin: 0 auto;
-  }
-
-  .loading {
-    color: var(--muted);
   }
 </style>
