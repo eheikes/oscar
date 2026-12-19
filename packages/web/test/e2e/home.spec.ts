@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { apiBaseUrl } from './helpers/config.js'
 import { createItem, getItem } from './helpers/api.js'
 import { expect, test } from './helpers/fixtures.js'
 
@@ -23,6 +24,33 @@ test('lists items', async ({ page, prefix }) => {
   await expect(row).toContainText('15 min')
   await expect(row.locator('strong', { hasText: 'notes' })).toBeVisible()
   await expect(itemRow(page, `${prefix} second`)).toContainText('(do)')
+})
+
+test('shows the page frame while the data loads', async ({ page, prefix }) => {
+  await createItem({ title: `${prefix} slow`, type: 'task' })
+
+  // Hold back the API's responses until the frame has been checked.
+  let release = (): void => {}
+  const released = new Promise<void>(resolve => { release = resolve })
+  await page.route(`${apiBaseUrl}/**`, async (route) => {
+    await released
+    await route.fallback()
+  })
+
+  await page.goto(`/?search=${encodeURIComponent(prefix)}`)
+  await expect(page.getByRole('link', { name: 'Home' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Items' })).toBeVisible()
+  await expect(page.getByText('Loading items…')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Search' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Apply Filters' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+
+  release()
+  await expect(page.getByText('1 item', { exact: true })).toBeVisible()
+  await expect(itemRow(page, `${prefix} slow`)).toContainText('(do)')
+  await expect(page.getByText('Loading items…')).toBeHidden()
+  await expect(page.getByRole('textbox', { name: 'Search' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled()
 })
 
 test('filters items', async ({ page, prefix }) => {

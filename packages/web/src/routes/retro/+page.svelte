@@ -2,12 +2,39 @@
   import { untrack } from 'svelte';
   import type { PageData } from './$types';
   import MarkdownText from '#lib/MarkdownText.svelte';
-  import type { Item } from '#lib/types.js';
+  import LoadingStatus from '#lib/LoadingStatus.svelte';
+  import type { Item, ItemType, Label } from '#lib/types.js';
   import { isSafeUri } from '#lib/utils.js';
 
   let { data }: { data: PageData } = $props();
 
-  let items = $derived(data.items ?? []);
+  let items = $state<Item[]>([]);
+  let itemsError = $state('');
+  let types = $state<ItemType[]>([]);
+  let labels = $state<Label[]>([]);
+  let itemsLoading = $state(true);
+  let metadataLoading = $state(true);
+  let loading = $derived(itemsLoading || metadataLoading);
+
+  $effect(() => {
+    const current = data;
+    // The data arrives in the background. Ignore any that arrives after
+    // newer data (e.g. after navigating) has replaced it.
+    itemsLoading = true;
+    metadataLoading = true;
+    void current.items.then(result => {
+      if (data !== current) return;
+      items = result.value;
+      itemsError = result.error;
+      itemsLoading = false;
+    });
+    void current.metadata.then(result => {
+      if (data !== current) return;
+      types = result.types;
+      labels = result.labels;
+      metadataLoading = false;
+    });
+  });
 
   let formDays = $state(untrack(() => data.selectedDays));
   let formType = $state(untrack(() => data.selectedType));
@@ -55,11 +82,11 @@
   });
 
   function getLabelReadable(id: string): string {
-    return data.labels.find(l => l.id === id)?.readable ?? id;
+    return labels.find(l => l.id === id)?.readable ?? id;
   }
 
   function getTypeReadable(id: string): string {
-    return data.types.find(t => t.id === id)?.readable ?? id;
+    return types.find(t => t.id === id)?.readable ?? id;
   }
 
   function formatDateTime(iso: string | null): string {
@@ -79,45 +106,49 @@
 
 <h1>Retrospective</h1>
 
-<form onsubmit={handleFormSubmit} class="retro-form">
-  <label>
-    Past days
-    <input type="number" min="1" max="3650" bind:value={formDays} />
-  </label>
+<form onsubmit={handleFormSubmit}>
+  <fieldset class="retro-form" disabled={loading}>
+    <label>
+      Past days
+      <input type="number" min="1" max="3650" bind:value={formDays} />
+    </label>
 
-  <label>
-    Type
-    <select bind:value={formType}>
-      <option value="">All types</option>
-      {#each data.types as t}
-        <option value={t.id}>{t.readable}</option>
-      {/each}
-    </select>
-  </label>
+    <label>
+      Type
+      <select bind:value={formType}>
+        <option value="">All types</option>
+        {#each types as t}
+          <option value={t.id}>{t.readable}</option>
+        {/each}
+      </select>
+    </label>
 
-  <label>
-    Categories
-    <select
-      multiple
-      size={data.labels.length ? Math.min(10, Math.max(3, Math.ceil(data.labels.length / 3))) : 10}
-      onchange={(e) => {
-        formLabels = [...e.currentTarget.selectedOptions].map(o => o.value);
-      }}
-    >
-      {#each data.labels as l}
-        <option value={l.id} selected={formLabels.includes(l.id)}>
-          {l.readable}
-        </option>
-      {/each}
-    </select>
-    <span class="hint">None selected = all categories</span>
-  </label>
+    <label>
+      Categories
+      <select
+        multiple
+        size={labels.length ? Math.min(10, Math.max(3, Math.ceil(labels.length / 3))) : 10}
+        onchange={(e) => {
+          formLabels = [...e.currentTarget.selectedOptions].map(o => o.value);
+        }}
+      >
+        {#each labels as l}
+          <option value={l.id} selected={formLabels.includes(l.id)}>
+            {l.readable}
+          </option>
+        {/each}
+      </select>
+      <span class="hint">None selected = all categories</span>
+    </label>
 
-  <button type="submit">Apply</button>
+    <button type="submit">Apply</button>
+  </fieldset>
 </form>
 
-{#if data.itemsError}
-  <p class="error">{data.itemsError}</p>
+{#if loading}
+  <LoadingStatus text="Loading items…" />
+{:else if itemsError}
+  <p class="error">{itemsError}</p>
 {:else if items.length === 0}
   <p class="status">No items completed in the past {data.selectedDays} day{data.selectedDays === 1 ? '' : 's'}.</p>
 {:else}
@@ -183,6 +214,14 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     margin-bottom: 1.5em;
+  }
+
+  .retro-form {
+    min-width: 0;
+  }
+
+  .retro-form:disabled {
+    opacity: 0.6;
   }
 
   .retro-form label {

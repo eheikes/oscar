@@ -1,23 +1,11 @@
 import type { PageLoad } from './$types'
-import { getItem, getTypes, getLabels } from '#lib/api.js'
-import type { Item, ItemType, Label } from '#lib/types.js'
+import { getItem } from '#lib/api.js'
+import { loadMetadata, settle } from '#lib/loading.js'
+import type { Item } from '#lib/types.js'
 
-export const load: PageLoad = async ({ params }) => {
-  let types: ItemType[] = []
-  let labels: Label[] = []
-  try {
-    [types, labels] = await Promise.all([getTypes(), getLabels()])
-  } catch {
-    // non-fatal
+export const load: PageLoad = ({ params }) => {
+  return {
+    item: settle<Item | null>(getItem(params.itemId), null, 'Failed to load item'),
+    metadata: loadMetadata()
   }
-
-  let item: Item | null = null
-  let itemError = ''
-  try {
-    item = await getItem(params.itemId)
-  } catch (err) {
-    itemError = err instanceof Error ? err.message : 'Failed to load item'
-  }
-
-  return { item, itemError, types, labels }
 }

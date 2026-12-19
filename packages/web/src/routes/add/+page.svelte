@@ -2,6 +2,8 @@
   import { goto } from '$app/navigation';
   import type { PageData } from './$types';
   import { createItem } from '#lib/api.js';
+  import LoadingStatus from '#lib/LoadingStatus.svelte';
+  import type { ItemType, Label } from '#lib/types.js';
   import { SKYLIGHT_ITEM_TYPE, sendItemToSkylight, skylightEnabled } from '#lib/integrations.js';
   import { localDateTimeToISO } from '#lib/utils.js';
 
@@ -18,6 +20,21 @@
   let sendToSkylight = $state(false);
   let submitting = $state(false);
   let error = $state('');
+
+  let types = $state<ItemType[]>([]);
+  let labels = $state<Label[]>([]);
+  let loading = $state(true);
+
+  $effect(() => {
+    const current = data;
+    loading = true;
+    void current.metadata.then(result => {
+      if (data !== current) return;
+      types = result.types;
+      labels = result.labels;
+      loading = false;
+    });
+  });
 
   let showSkylight = $derived($skylightEnabled && type === SKYLIGHT_ITEM_TYPE);
 
@@ -53,81 +70,87 @@
 
 <h1>Add Item</h1>
 
-<form onsubmit={handleSubmit} class="add-form">
-  <label>
-    Title <span class="required">*</span>
-    <input type="text" bind:value={title} required disabled={submitting} />
-  </label>
+{#if loading}
+  <LoadingStatus text="Loading types and labels…" />
+{/if}
 
-  <label>
-    Type <span class="required">*</span>
-    <select bind:value={type} required disabled={submitting}>
-      <option value="">— select type —</option>
-      {#each data.types as t}
-        <option value={t.id}>{t.readable}</option>
-      {/each}
-    </select>
-  </label>
-
-  <label>
-    Due date
-    <input type="datetime-local" bind:value={due} disabled={submitting} />
-  </label>
-
-  <label>
-    Length (mins)
-    <input type="number" bind:value={length} min="0" disabled={submitting} />
-  </label>
-
-  <label>
-    Summary
-    <textarea bind:value={summary} rows="12" disabled={submitting}></textarea>
-  </label>
-
-  <label>
-    URI
-    <input type="text" bind:value={uri} disabled={submitting} />
-  </label>
-
-  <label>
-    Parent ID
-    <input type="text" bind:value={parentId} disabled={submitting} placeholder="UUID of parent item" />
-  </label>
-
-  <label>
-    Labels
-    <select
-      multiple
-      size={data.labels.length ? Math.min(10, Math.max(3, Math.ceil(data.labels.length / 3))) : 10}
-      disabled={submitting}
-      onchange={(e) => {
-        selectedLabels = [...e.currentTarget.selectedOptions].map(o => o.value);
-      }}
-    >
-      {#each data.labels as l}
-        <option value={l.id}>{l.readable}</option>
-      {/each}
-    </select>
-    <span class="hint">Hold Ctrl/Cmd to select multiple</span>
-  </label>
-
-  {#if showSkylight}
-    <label class="checkbox-label">
-      <input type="checkbox" bind:checked={sendToSkylight} disabled={submitting} />
-      Also send to Skylight
+<form onsubmit={handleSubmit}>
+  <fieldset class="add-form" disabled={loading}>
+    <label>
+      Title <span class="required">*</span>
+      <input type="text" bind:value={title} required disabled={submitting} />
     </label>
-  {/if}
 
-  {#if error}
-    <p class="error">{error}</p>
-  {/if}
+    <label>
+      Type <span class="required">*</span>
+      <select bind:value={type} required disabled={submitting}>
+        <option value="">— select type —</option>
+        {#each types as t}
+          <option value={t.id}>{t.readable}</option>
+        {/each}
+      </select>
+    </label>
 
-  <div class="form-actions">
-    <button type="submit" disabled={submitting || !title.trim() || !type}>
-      {submitting ? 'Adding…' : 'Add Item'}
-    </button>
-    <a href="/">Cancel</a>
-  </div>
+    <label>
+      Due date
+      <input type="datetime-local" bind:value={due} disabled={submitting} />
+    </label>
+
+    <label>
+      Length (mins)
+      <input type="number" bind:value={length} min="0" disabled={submitting} />
+    </label>
+
+    <label>
+      Summary
+      <textarea bind:value={summary} rows="12" disabled={submitting}></textarea>
+    </label>
+
+    <label>
+      URI
+      <input type="text" bind:value={uri} disabled={submitting} />
+    </label>
+
+    <label>
+      Parent ID
+      <input type="text" bind:value={parentId} disabled={submitting} placeholder="UUID of parent item" />
+    </label>
+
+    <label>
+      Labels
+      <select
+        multiple
+        size={labels.length ? Math.min(10, Math.max(3, Math.ceil(labels.length / 3))) : 10}
+        disabled={submitting}
+        onchange={(e) => {
+          selectedLabels = [...e.currentTarget.selectedOptions].map(o => o.value);
+        }}
+      >
+        {#each labels as l}
+          <option value={l.id}>{l.readable}</option>
+        {/each}
+      </select>
+      <span class="hint">Hold Ctrl/Cmd to select multiple</span>
+    </label>
+
+    {#if showSkylight}
+      <label class="checkbox-label">
+        <input type="checkbox" bind:checked={sendToSkylight} disabled={submitting} />
+        Also send to Skylight
+      </label>
+    {/if}
+
+    {#if error}
+      <p class="error">{error}</p>
+    {/if}
+
+    <div class="form-actions">
+      <button type="submit" disabled={submitting || !title.trim() || !type}>
+        {submitting ? 'Adding…' : 'Add Item'}
+      </button>
+      <a href="/">Cancel</a>
+    </div>
+  </fieldset>
 </form>
 
 <style>
@@ -140,6 +163,17 @@
     flex-direction: column;
     gap: 0.75em;
     max-width: 520px;
+  }
+
+  .add-form {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .add-form:disabled {
+    opacity: 0.6;
   }
 
   .add-form label {
