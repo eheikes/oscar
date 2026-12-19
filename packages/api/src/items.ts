@@ -6,6 +6,7 @@ import { getDatabaseConnection, raw } from './database.js'
 import { ClientError, NotFoundError } from './error.js'
 import { addItemLabels, assertLabelsExist, getItemLabels } from './labels.js'
 import { logger } from './logger.js'
+import { getDayBounds, isSameDay } from './time.js'
 import { assertTypeExists } from './types.js'
 
 const config = getConfig()
@@ -604,11 +605,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
         if (item.due === null) {
           return false
         }
-        const dueDate = new Date(item.due)
-        const today = new Date()
-        return dueDate.getFullYear() === today.getFullYear() &&
-          dueDate.getMonth() === today.getMonth() &&
-          dueDate.getDate() === today.getDate()
+        return isSameDay(new Date(item.due), new Date())
       }
       const isOverdue = (item: DatabaseItemWithLabels): boolean => {
         if (item.due === null) {
@@ -657,10 +654,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
         } else {
           // Choose another busywork item due today.
           baseReason = 'Currently working through a chunk of busywork due today.'
-          const sod = new Date()
-          sod.setHours(0, 0, 0, 0)
-          const eod = new Date()
-          eod.setHours(23, 59, 59, 999)
+          const { start: sod, end: eod } = getDayBounds()
           query = query
             .whereExists(function () {
               // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -673,10 +667,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
         if (doCompletedItemsMatch(completedItems, item => isBusywork(item) && isOverdue(item), WORK_CHUNK_SIZE)) {
           // Choose a busywork item due today.
           baseReason = 'Most recent completed item is overdue busywork, looking for busywork due today.'
-          const sod = new Date()
-          sod.setHours(0, 0, 0, 0)
-          const eod = new Date()
-          eod.setHours(23, 59, 59, 999)
+          const { start: sod, end: eod } = getDayBounds()
           query = query
             .whereExists(function () {
               // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -697,10 +688,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
       } else {
         baseReason = 'No matching conditions found, using default logic.'
         // Choose a busywork item due today.
-        const sod = new Date()
-        sod.setHours(0, 0, 0, 0)
-        const eod = new Date()
-        eod.setHours(23, 59, 59, 999)
+        const { start: sod, end: eod } = getDayBounds()
         query = query
           .whereExists(function () {
             // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -726,6 +714,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
   }
 
   // Go through the results and calculate weights and reasons for each item based on the decision logic.
+  // For tasks, the weight is based on the due date (in days), so earlier-due items come first.
   // For tasks, the weight is based on the due date (in days), so earlier-due items come first.
   const msPerDay = 86400000 // 1000ms * 60s * 60m * 24h
   const nowInDays = Date.now() / msPerDay

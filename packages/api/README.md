@@ -63,6 +63,10 @@ Items support an optional `parentId` field (`parent_id` in the database) for par
 - Parent items cannot be soft-deleted (`deletedAt` set) until all child items are soft-deleted.
 - `/items/next` ignores parent items while any child is still active (not soft-deleted).
 
+### Time zone
+
+- `TIMEZONE` (optional): The IANA time zone (e.g. `America/Chicago`) used to decide what "today" and "overdue" mean, e.g. when choosing the next task. Defaults to the server's time zone, which is UTC on Lambda.
+
 ## Integrations
 
 Integrations connect OSCAR to other services. They're built in, but turned off by default. To enable integrations, set `INTEGRATIONS` to a comma-separated list of their IDs (e.g. `INTEGRATIONS=skylight`), along with any settings they need. The server won't start if an enabled integration is missing required settings.
