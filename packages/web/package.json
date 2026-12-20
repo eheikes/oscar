@@ -20,7 +20,11 @@
     "lint-hook": "svelte-kit sync && ts-standard --verbose && npm run check",
     "preview": "vite preview",
     "test": "npm run test:e2e",
-    "test:e2e": "NODE_ENV=test playwright test --config playwright.config.mjs"
+    "test:e2e": "NODE_ENV=test playwright test --config playwright.config.mjs",
+    "upload": "npm run upload:sync && npm run upload:invalidate",
+    "upload:invalidate": "aws cloudfront create-invalidation --distribution-id E12D7WEF6GUICD --paths \"/*\"",
+    "upload:sync": "aws s3 sync build s3://oscar-557686338821-us-east-1-an/"
+
   },
   "repository": {
     "type": "git",

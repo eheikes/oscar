@@ -61,7 +61,7 @@ Starts a dev server at `http://localhost:5173`. Hot module reloading enabled.
 ### Production build
 
 ```bash
-npm run build
+NODE_ENV=production npm run build
 ```
 
 Outputs static files to `build/` directory. Ready for deployment to any static host.
@@ -118,6 +118,17 @@ Before tests run, a startup guard calls `GET /items` on the API.
 `Doesn't seem to be running in a test environment, aborting`
 
 This helps prevent accidentally running browser tests against active/non-test data.
+
+## Deploying
+
+After building the production files:
+
+```bash
+npm run upload
+```
+
+Syncs the build files with S3 and invalidates the Cloudfront distrbution.
+
 
 ## Architecture
 
