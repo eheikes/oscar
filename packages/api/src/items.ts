@@ -6,6 +6,7 @@ import { getDatabaseConnection, raw } from './database.js'
 import { ClientError, NotFoundError } from './error.js'
 import { addItemLabels, assertLabelsExist, getItemLabels } from './labels.js'
 import { logger } from './logger.js'
+import { getDayBounds, isSameDay } from './time.js'
 import { assertTypeExists } from './types.js'
 
 const config = getConfig()
@@ -396,6 +397,8 @@ export const getItem = async (itemId: string): Promise<ItemWithRelations> => {
 
 const getItemsRequestSchema = z.object({
   count: z.coerce.number().int().nonnegative().default(25),
+  dueAfter: z.string().datetime({ offset: true }).optional(),
+  dueBefore: z.string().datetime({ offset: true }).optional(),
   includeDeleted: z.coerce.boolean().default(false),
   label: queryStringsSchema.optional(),
   maximumRank: z.coerce.number().optional(),
@@ -425,6 +428,12 @@ export const getItems = async (params: ParsedQs): Promise<ItemWithRelations[]> =
   }
   if (typeof parsedParams.since !== 'undefined') {
     query = query.where('created_at', '>=', parsedParams.since)
+  }
+  if (typeof parsedParams.dueAfter !== 'undefined') {
+    query = query.where('due', '>=', parsedParams.dueAfter)
+  }
+  if (typeof parsedParams.dueBefore !== 'undefined') {
+    query = query.where('due', '<', parsedParams.dueBefore)
   }
   if (typeof parsedParams.type !== 'undefined') {
     query = query.andWhere((builder) => {
@@ -520,6 +529,7 @@ export const getRetroItems = async (params: ParsedQs): Promise<ItemWithRelations
 const getNextItemRequestSchema = z.object({
   count: z.coerce.number().default(1),
   label: queryStringsSchema.optional(),
+  maxLength: z.coerce.number().nonnegative().optional(),
   type: dbStringSchema()
 }).strict()
 
@@ -558,6 +568,14 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
       this.select(raw('1')).from('items as child').whereRaw('child.parent_id = items.id').whereNull('child.deleted_at')
     })
     .limit(limit + 10) // get some extra items in case of weight adjustments
+  if (parsedParams.maxLength !== undefined) {
+    // Items with no length might still fit, so include them.
+    const maxLength = parsedParams.maxLength
+    query = query.where(builder => {
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises
+      builder.where('length', '<=', maxLength).orWhereNull('length')
+    })
+  }
   if (labels.length > 0) {
     query = query.whereExists(function () {
       // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -604,11 +622,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
         if (item.due === null) {
           return false
         }
-        const dueDate = new Date(item.due)
-        const today = new Date()
-        return dueDate.getFullYear() === today.getFullYear() &&
-          dueDate.getMonth() === today.getMonth() &&
-          dueDate.getDate() === today.getDate()
+        return isSameDay(new Date(item.due), new Date())
       }
       const isOverdue = (item: DatabaseItemWithLabels): boolean => {
         if (item.due === null) {
@@ -657,10 +671,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
         } else {
           // Choose another busywork item due today.
           baseReason = 'Currently working through a chunk of busywork due today.'
-          const sod = new Date()
-          sod.setHours(0, 0, 0, 0)
-          const eod = new Date()
-          eod.setHours(23, 59, 59, 999)
+          const { start: sod, end: eod } = getDayBounds()
           query = query
             .whereExists(function () {
               // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -673,10 +684,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
         if (doCompletedItemsMatch(completedItems, item => isBusywork(item) && isOverdue(item), WORK_CHUNK_SIZE)) {
           // Choose a busywork item due today.
           baseReason = 'Most recent completed item is overdue busywork, looking for busywork due today.'
-          const sod = new Date()
-          sod.setHours(0, 0, 0, 0)
-          const eod = new Date()
-          eod.setHours(23, 59, 59, 999)
+          const { start: sod, end: eod } = getDayBounds()
           query = query
             .whereExists(function () {
               // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -697,10 +705,7 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
       } else {
         baseReason = 'No matching conditions found, using default logic.'
         // Choose a busywork item due today.
-        const sod = new Date()
-        sod.setHours(0, 0, 0, 0)
-        const eod = new Date()
-        eod.setHours(23, 59, 59, 999)
+        const { start: sod, end: eod } = getDayBounds()
         query = query
           .whereExists(function () {
             // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -726,11 +731,14 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
   }
 
   // Go through the results and calculate weights and reasons for each item based on the decision logic.
+  // For tasks, the weight is based on the due date (in days), so earlier-due items come first.
   const msPerDay = 86400000 // 1000ms * 60s * 60m * 24h
-  const nearFuture = Date.now() * msPerDay * 14
-  const farFuture = Date.now() * msPerDay * 100
-  const lastItemDate = new Date(result[result.length - 1].due ?? farFuture)
-  const daysSinceLastItem = lastItemDate.getTime() / msPerDay + (10 * 365) // only used for tasks
+  const nowInDays = Date.now() / msPerDay
+  const nearFuture = nowInDays + 14 // treat items without a due date as due in 2 weeks
+  const farFuture = nowInDays + 100
+  const lastItem = result[result.length - 1]
+  const lastItemDate = lastItem.due === null ? farFuture : new Date(lastItem.due).getTime() / msPerDay
+  const daysSinceLastItem = lastItemDate + (10 * 365) // only used for tasks; keeps the weights positive
   let response: NextItemWithWeight[] = []
   for (const item of result) {
     const labels = await getItemLabels(item.id)

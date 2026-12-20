@@ -63,6 +63,54 @@ Items support an optional `parentId` field (`parent_id` in the database) for par
 - Parent items cannot be soft-deleted (`deletedAt` set) until all child items are soft-deleted.
 - `/items/next` ignores parent items while any child is still active (not soft-deleted).
 
+### Time zone
+
+- `TIMEZONE` (optional): The IANA time zone (e.g. `America/Chicago`) used to decide what "today" and "overdue" mean, e.g. when choosing the next task. Defaults to the server's time zone, which is UTC on Lambda.
+
+## MCP Server
+
+The API is also an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so AI agents (Claude, etc.) can look up, add, and update items, and decide what to do (or watch, read, etc.) next. It's turned on by setting `MCP_AUDIENCE`.
+
+It uses the Streamable HTTP transport, statelessly: every request is a `POST`, there are no sessions, and responses are plain JSON. `GET` and `DELETE` return `405`.
+
+CORS is turned off for `/mcp` (`CORS_ALLOWED_ORIGIN` doesn't apply to it), so MCP clients that run in a web page can't use it. Desktop, CLI, and hosted clients (Claude Code, the Claude apps, claude.ai) don't need CORS.
+
+### Tools and prompts
+
+| Tool | What it does |
+|---|---|
+| `get_overview` | The current time, item types and labels, overdue tasks, tasks due today, and what was recently completed. Agents should start here. |
+| `suggest_next` | The next items of a type, with the reasons they were chosen (the same logic as `/items/next`). Can be limited to items that fit in a given length. |
+| `list_items`, `get_item`, `list_completed` | Look up items. |
+| `add_item`, `update_item` | Add or change items. |
+| `complete_item`, `reopen_item` | Check an item off, or undo that. |
+
+Items are shown to agents with `completedAt` in place of `deletedAt`. Items can't be hard-deleted through MCP.
+
+Prompts: `plan_my_day`, `what_to_consume`, and `review_week`.
+
+### MCP authentication
+
+MCP clients sign in with OAuth through Auth0, and register themselves with Dynamic Client Registration (DCR). The server publishes where to sign in at `/.well-known/oauth-protected-resource` (RFC 9728), and a `401` from `/mcp` points to it in the `WWW-Authenticate` header. `ALLOWED_USERS` still applies.
+
+- `MCP_AUDIENCE`: The public URL of the MCP endpoint (e.g. `https://api.example.com/mcp`). It must also be the **API Identifier** of a separate API in Auth0. Tokens for this API only work on `/mcp`, and tokens for `OPENID_AUDIENCE` don't work there.
+- `MCP_RATE_LIMITING_MAX` (optional): Requests allowed to `/mcp` per `RATE_LIMITING_WINDOW`, separate from the rest of the API. Defaults to `1000`.
+
+Auth0 setup:
+
+1. **Create an API** (**Applications > APIs**) with the identifier set to the `MCP_AUDIENCE` URL and RS256 signing. Turn on **Allow Offline Access**, so clients get refresh tokens.
+2. **Give third-party apps access to the API by default**. Apps registered with DCR are third-party apps, and they can only use APIs granted to them. See Auth0's "Configure Third-Party Applications".
+3. **Promote your login connection** (**Authentication >** your connection **> Settings > Advanced > Promote Connection to Domain Level**). Third-party apps can only use domain-level connections. Consider turning on **Disable Sign Ups** for it, too.
+4. **Turn on DCR** (**Settings > Advanced > Dynamic Client Registration (DCR)**), and make sure **Resource Parameter Compatibility Profile** is on, so that Auth0 issues tokens for the API that the client asks for. Optionally, also turn on **Client ID Metadata Document (CIMD)** registration, which some clients use instead of DCR.
+
+To check that DCR is on, this should print the registration URL:
+
+```bash
+curl -s https://YOUR_TENANT.us.auth0.com/.well-known/oauth-authorization-server | jq .registration_endpoint
+```
+
+For local development with `MOCK_AUTH`, clients can send a `mock-token` header instead of signing in.
+
 ## Integrations
 
 Integrations connect OSCAR to other services. They're built in, but turned off by default. To enable integrations, set `INTEGRATIONS` to a comma-separated list of their IDs (e.g. `INTEGRATIONS=skylight`), along with any settings they need. The server won't start if an enabled integration is missing required settings.

@@ -1,6 +1,16 @@
 import { config as loadEnvFile } from 'dotenv'
 import { DeepReadonlyObject, parseEnv, ParsedSchema, z } from 'znv' // znv 0.5 needs its own zod v3 instance; import z from 'zod' after upgrading to znv 1.x
 
+const isValidTimeZone = (timeZone: string): boolean => {
+  try {
+    // eslint-disable-next-line no-new
+    new Intl.DateTimeFormat('en-US', { timeZone })
+    return true
+  } catch {
+    return false
+  }
+}
+
 const fields = {
   APP_URL: z.string(),
   ALLOWED_USERS: z.string().trim().min(1),
@@ -22,6 +32,8 @@ const fields = {
   OPENID_AUDIENCE: z.string(),
   OPENID_CLIENT_SECRET: z.string(),
   OPENID_URL: z.string(),
+  MCP_AUDIENCE: z.string().url().optional(), // the MCP endpoint's public URL, and its API identifier in Auth0; enables /mcp
+  MCP_RATE_LIMITING_MAX: z.coerce.number().default(1000), // requests to /mcp per RATE_LIMITING_WINDOW
   RATE_LIMITING_WINDOW: z.coerce.number().default(15 * 60 * 1000), // 15 mins
   RATE_LIMITING_MAX: z.coerce.number().default(100),
   RATE_LIMITING_IPV6_SUBNET: z.coerce.number().default(56),
@@ -36,6 +48,7 @@ const fields = {
   SKYLIGHT_OAUTH_URL: z.string().default('https://app.ourskylight.com/oauth/token'),
   SKYLIGHT_REFRESH_TOKEN: z.string().optional(), // initial OAuth refresh token; rotated tokens are kept in the DB
   SKYLIGHT_TIMEZONE: z.string().default('UTC'), // for converting due dates to the Skylight's local date/time
+  TIMEZONE: z.string().refine(isValidTimeZone, 'Must be an IANA time zone, e.g. America/Chicago').optional(), // for "today" and "overdue"; defaults to the server's time zone
   WORK_CHUNK_SIZE: z.coerce.number().default(30)
 }
 export type Config = DeepReadonlyObject<ParsedSchema<typeof fields>>

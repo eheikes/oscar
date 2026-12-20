@@ -92,6 +92,14 @@ describe('GET /items', () => {
       })
   })
 
+  it('should filter by due date range (dueAfter inclusive, dueBefore exclusive)', async () => {
+    await authedRequest(app).get('/items?dueAfter=2024-06-10T14:30:00.000Z&dueBefore=2024-06-20T09:00:00.000Z')
+      .expect(200)
+      .then(response => {
+        expect(response.body.map((item: { id: string }) => item.id)).toEqual([testItem2.id])
+      })
+  })
+
   it('should filter by type (string)', async () => {
     await authedRequest(app).get('/items?type=read')
       .expect(200)
