@@ -61,6 +61,7 @@ export const getConfig = (): Config => {
     // First file wins, and existing environment variables are not overridden.
     // Without a NODE_ENV, only load .env, so a stray dev/test file can't change the environment.
     loadEnvFile({
+      quiet: true, // don't log a line on every start (Lambda reports it as an ERROR)
       path: process.env.NODE_ENV === undefined ? ['.env'] : [`.env.${process.env.NODE_ENV}`, '.env']
     })
     const parsed = parseEnv(process.env, fields)
