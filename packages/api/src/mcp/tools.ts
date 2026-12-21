@@ -67,6 +67,7 @@ export const registerTools = (server: McpServer): void => {
     description: 'Recommends the next items of one type, best first, each with the reason it was chosen. ' +
       'For tasks, this rotates between overdue busywork, busywork due today, and important tasks, based on what ' +
       'was recently completed, then orders by due date (adjusted for the urgent, busywork, and trivial labels). ' +
+      'If that finds nothing, it falls back to busywork due today, then to any open task. ' +
       'For other types, it orders by rank, then oldest first. Parent items with open subtasks are never suggested. ' +
       'Returns an empty list if nothing matches.',
     inputSchema: {
