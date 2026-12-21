@@ -2,7 +2,7 @@ import { type ParsedQs } from 'qs'
 import { v4 as uuidv4 } from 'uuid'
 import { z } from 'zod'
 import { getConfig } from './config.js'
-import { getDatabaseConnection, raw } from './database.js'
+import { getDatabaseConnection, type Knex, raw } from './database.js'
 import { ClientError, NotFoundError } from './error.js'
 import { addItemLabels, assertLabelsExist, getItemLabels } from './labels.js'
 import { logger } from './logger.js'
@@ -542,6 +542,33 @@ interface NextItem {
   reason: string
 }
 
+type ItemQuery = Knex.QueryBuilder<DatabaseItem, DatabaseItem[]>
+
+interface NextItemStrategy {
+  reason: string
+  apply: (query: ItemQuery) => ItemQuery
+}
+
+const filterByLabel = (query: ItemQuery, label: string): ItemQuery => {
+  return query.whereExists(function () {
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises
+    this.select(raw('1')).from('item_labels').whereRaw('items.id = item_labels.item_id').where('label_id', label)
+  })
+}
+
+const filterOverdueBusywork = (query: ItemQuery): ItemQuery => {
+  return filterByLabel(query, 'busywork').where('due', '<', new Date().toISOString())
+}
+
+const filterBusyworkDueToday = (query: ItemQuery): ItemQuery => {
+  const { start: sod, end: eod } = getDayBounds()
+  return filterByLabel(query, 'busywork')
+    .where('due', '>=', sod.toISOString())
+    .where('due', '<=', eod.toISOString())
+}
+
+const filterImportant = (query: ItemQuery): ItemQuery => filterByLabel(query, 'important')
+
 interface NextItemWithWeight {
   item: ItemWithLabelsAndWeight
   reason: string
@@ -583,7 +610,8 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
     })
   }
 
-  let baseReason = ''
+  // Each strategy narrows the base query; they're tried in order until one returns items.
+  const strategies: NextItemStrategy[] = []
   if (parsedParams.type === 'task') {
     // Get the most recent completed items.
     const completedSubquery = db('item_labels').select(raw('ARRAY_AGG(label_id)')).where('item_id', db.ref('items.id'))
@@ -651,81 +679,72 @@ export const getNextItem = async (params: ParsedQs): Promise<NextItem[]> => {
         return workSize >= chunkSize
       }
       if (doCompletedItemsMatch(completedItems, isImportant)) {
-        // Choose an overdue busywork item.
-        baseReason = 'Most recent completed item is important, looking for overdue busywork.'
-        query = query
-          .whereExists(function () {
-            // eslint-disable-next-line @typescript-eslint/no-floating-promises
-            this.select(raw('1')).from('item_labels').whereRaw('items.id = item_labels.item_id').where('label_id', 'busywork')
-          })
-          .where('due', '<', new Date().toISOString())
+        strategies.push({
+          reason: 'Most recent completed item is important, looking for overdue busywork.',
+          apply: filterOverdueBusywork
+        })
       } else if (doCompletedItemsMatch(completedItems, item => isBusywork(item) && isDueToday(item))) {
         if (doCompletedItemsMatch(completedItems, item => isBusywork(item) && isDueToday(item), WORK_CHUNK_SIZE)) {
-          // Choose an important item.
-          baseReason = 'Most recent completed item is busywork due today, looking for important items.'
-          query = query
-            .whereExists(function () {
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              this.select(raw('1')).from('item_labels').whereRaw('items.id = item_labels.item_id').where('label_id', 'important')
-            })
+          strategies.push({
+            reason: 'Most recent completed item is busywork due today, looking for important items.',
+            apply: filterImportant
+          })
         } else {
-          // Choose another busywork item due today.
-          baseReason = 'Currently working through a chunk of busywork due today.'
-          const { start: sod, end: eod } = getDayBounds()
-          query = query
-            .whereExists(function () {
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              this.select(raw('1')).from('item_labels').whereRaw('items.id = item_labels.item_id').where('label_id', 'busywork')
-            })
-            .where('due', '>=', sod.toISOString())
-            .where('due', '<=', eod.toISOString())
+          strategies.push({
+            reason: 'Currently working through a chunk of busywork due today.',
+            apply: filterBusyworkDueToday
+          })
         }
       } else if (doCompletedItemsMatch(completedItems, item => isBusywork(item) && isOverdue(item))) {
         if (doCompletedItemsMatch(completedItems, item => isBusywork(item) && isOverdue(item), WORK_CHUNK_SIZE)) {
-          // Choose a busywork item due today.
-          baseReason = 'Most recent completed item is overdue busywork, looking for busywork due today.'
-          const { start: sod, end: eod } = getDayBounds()
-          query = query
-            .whereExists(function () {
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              this.select(raw('1')).from('item_labels').whereRaw('items.id = item_labels.item_id').where('label_id', 'busywork')
-            })
-            .where('due', '>=', sod.toISOString())
-            .where('due', '<=', eod.toISOString())
-        } else {
-          // Choose another overdue busywork item.
-          baseReason = 'Currently working through a chunk of overdue busywork.'
-          query = query
-            .whereExists(function () {
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              this.select(raw('1')).from('item_labels').whereRaw('items.id = item_labels.item_id').where('label_id', 'busywork')
-            })
-            .where('due', '<', new Date().toISOString())
-        }
-      } else {
-        baseReason = 'No matching conditions found, using default logic.'
-        // Choose a busywork item due today.
-        const { start: sod, end: eod } = getDayBounds()
-        query = query
-          .whereExists(function () {
-            // eslint-disable-next-line @typescript-eslint/no-floating-promises
-            this.select(raw('1')).from('item_labels').whereRaw('items.id = item_labels.item_id').where('label_id', 'busywork')
+          strategies.push({
+            reason: 'Most recent completed item is overdue busywork, looking for busywork due today.',
+            apply: filterBusyworkDueToday
           })
-          .where('due', '>=', sod.toISOString())
-          .where('due', '<=', eod.toISOString())
+        } else {
+          strategies.push({
+            reason: 'Currently working through a chunk of overdue busywork.',
+            apply: filterOverdueBusywork
+          })
+        }
       }
+
+      // Default logic: a busywork item due today. This is also the fallback
+      // when the branch chosen above turns up nothing.
+      strategies.push({
+        reason: strategies.length === 0
+          ? 'No matching conditions found, using default logic.'
+          : 'No items matched the chosen logic, falling back to default logic.',
+        apply: filterBusyworkDueToday
+      })
     }
+
+    // Last resort: drop the decision-logic constraints and take any remaining task.
+    strategies.push({
+      reason: completedItems.length > 0 ? 'No items matched the decision logic, looking for any remaining tasks.' : '',
+      apply: q => q
+    })
 
     // By default, order by due date and creation date.
     query = query.orderBy('due', 'ASC', 'last').orderBy('created_at', 'ASC')
   } else {
     // For non-task items, rank is the primary ordering factor, with created_at as a tiebreaker.
     query = query.orderBy('rank', 'DESC', 'last').orderBy('created_at', 'ASC')
+    strategies.push({ reason: '', apply: q => q })
   }
-  logger.debug({ query: query.toSQL() }, 'Next-item query')
 
-  // Execute the query and check the results.
-  const result = await query
+  // Try each strategy in order until one returns items.
+  let baseReason = ''
+  let result: DatabaseItem[] = []
+  for (const strategy of strategies) {
+    const attempt = strategy.apply(query.clone())
+    logger.debug({ query: attempt.toSQL(), reason: strategy.reason }, 'Next-item query')
+    result = await attempt
+    if (result.length > 0) {
+      baseReason = strategy.reason
+      break
+    }
+  }
   if (result.length === 0) {
     throw new NotFoundError('No items found')
   }

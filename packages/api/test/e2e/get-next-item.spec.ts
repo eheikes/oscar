@@ -409,6 +409,56 @@ describe('GET /items/:typeId', () => {
           expect(response.body[0].item.id).toEqual(testItem4.id)
         })
     })
+
+    describe('fallbacks', () => {
+      const base = { type_id: 'task', created_at: new Date('2024-05-31T00:00:00.000Z'), updated_at: new Date('2024-05-31T00:00:00.000Z') }
+      const completedImportant = { ...base, id: 'bdb76fb4-98aa-4b48-bb9c-fc647199e09f', title: 'Done', length: 60, due: new Date(dueInPast), deleted_at: new Date('2024-05-31T00:00:00.000Z') }
+
+      it('should fall back to the default logic if the chosen branch finds nothing', async () => {
+        // Important item was just completed, so it looks for overdue busywork; there is none.
+        const dueTodayBusywork = { ...base, id: '2400b74e-3d59-4fcc-9d5f-3a0ad46a2066', title: 'Busywork today', length: 10, due: new Date(dueToday) }
+        const important = { ...base, id: '440c6edb-0489-4a51-bd51-5c301be888f7', title: 'Important', length: 10, due: new Date(dueInPast) }
+        await db('items').insert([completedImportant, dueTodayBusywork, important])
+        await db('item_labels').insert([
+          { item_id: completedImportant.id, label_id: 'important' },
+          { item_id: dueTodayBusywork.id, label_id: 'busywork' },
+          { item_id: important.id, label_id: 'important' }
+        ])
+
+        await authedRequest(app).get('/items/next?type=task&count=5')
+          .expect(200)
+          .then(response => {
+            expect(response.body.map((result: { item: { id: string } }) => result.item.id)).toEqual([dueTodayBusywork.id])
+            expect(response.body[0].reason).toContain('falling back to default logic')
+          })
+      })
+
+      it('should broaden to any remaining task if the default logic finds nothing', async () => {
+        const important = { ...base, id: '440c6edb-0489-4a51-bd51-5c301be888f7', title: 'Important', length: 10, due: new Date(dueInPast) }
+        const plain = { ...base, id: '621c06ed-f0d4-4d4b-82d7-7a5a464e11a8', title: 'Plain', length: 10, due: null }
+        await db('items').insert([completedImportant, important, plain])
+        await db('item_labels').insert([
+          { item_id: completedImportant.id, label_id: 'important' },
+          { item_id: important.id, label_id: 'important' }
+        ])
+
+        await authedRequest(app).get('/items/next?type=task&count=5')
+          .expect(200)
+          .then(response => {
+            expect(response.body.map((result: { item: { id: string } }) => result.item.id)).toEqual([important.id, plain.id])
+            expect(response.body[0].reason).toContain('looking for any remaining tasks')
+          })
+      })
+
+      it('should still respect the requested labels when broadening', async () => {
+        const plain = { ...base, id: '621c06ed-f0d4-4d4b-82d7-7a5a464e11a8', title: 'Plain', length: 10, due: null }
+        await db('items').insert([completedImportant, plain])
+        await db('item_labels').insert({ item_id: completedImportant.id, label_id: 'important' })
+
+        await authedRequest(app).get('/items/next?type=task&label=work')
+          .expect(404)
+      })
+    })
   })
 
   describe('for non-task items', () => {
