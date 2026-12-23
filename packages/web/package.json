@@ -42,7 +42,7 @@
   },
   "homepage": "https://github.com/eheikes/oscar/tree/master/packages/web#readme",
   "dependencies": {
-    "@auth0/auth0-spa-js": "^2.2.0"
+    "@auth0/auth0-spa-js": "^2.32.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
