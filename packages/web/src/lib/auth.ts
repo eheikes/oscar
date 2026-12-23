@@ -138,7 +138,7 @@ async function doInitializeAuth0 (): Promise<void> {
 
     if (isAuthenticated) {
       user = (await auth0Client.getUser()) ?? null
-      accessToken = await auth0Client.getTokenSilently()
+      accessToken = (await auth0Client.getTokenSilently()) ?? null
     }
 
     let savedError: string | null = null
@@ -255,7 +255,7 @@ export async function getAccessToken (): Promise<string | null> {
   }
 
   try {
-    const token = await auth0Client.getTokenSilently()
+    const token = (await auth0Client.getTokenSilently()) ?? null
     authStore.update(state => ({ ...state, accessToken: token }))
     return token
   } catch (error) {
