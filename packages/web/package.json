@@ -45,18 +45,18 @@
     "@auth0/auth0-spa-js": "^2.2.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.61.1",
-    "@sveltejs/adapter-static": "^4.0.0",
-    "@sveltejs/kit": "^3.0.0",
+    "@playwright/test": "^1.66.1",
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.3",
     "@types/markdown-it": "^14.2.0",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "husky": "^9.0.11",
-    "markdown-it": "^15.0.3",
-    "svelte": "^5.0.0",
-    "svelte-check": "^4.7.6",
+    "markdown-it": "^15.1.0",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
     "ts-standard": "^12.0.0",
     "typescript": "^6.0.3",
-    "vite": "^8.3.5"
+    "vite": "^8.4.4"
   },
   "standard": {
     "ignore": [
