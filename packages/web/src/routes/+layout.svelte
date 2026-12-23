@@ -39,9 +39,9 @@
     // before being sent to the login page.
     const returnTo = consumeReturnTo();
     if (returnTo !== null) {
-      void goto(returnTo, { replaceState: true });
+      void goto(returnTo, { replace: true });
     } else if (page.url.pathname === '/login') {
-      void goto('/', { replaceState: true });
+      void goto('/', { replace: true });
     }
   });
 
