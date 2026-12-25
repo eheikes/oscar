@@ -46,17 +46,17 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "@sveltejs/adapter-static": "^4.0.1",
-    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/adapter-static": "^4.0.2",
+    "@sveltejs/kit": "^3.6.0",
     "@types/markdown-it": "^14.2.0",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "husky": "^9.0.11",
-    "markdown-it": "^15.1.0",
-    "svelte": "^5.61.1",
-    "svelte-check": "^4.8.1",
+    "markdown-it": "^15.2.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
     "ts-standard": "^12.0.0",
     "typescript": "^6.0.3",
-    "vite": "^8.4.4"
+    "vite": "^8.4.5"
   },
   "standard": {
     "ignore": [
