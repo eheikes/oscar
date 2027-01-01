@@ -82,10 +82,12 @@ CORS is turned off for `/mcp` (`CORS_ALLOWED_ORIGIN` doesn't apply to it), so MC
 | `get_overview` | The current time, item types and labels, overdue tasks, tasks due today, and what was recently completed. Agents should start here. |
 | `suggest_next` | The next items of a type, with the reasons they were chosen (the same logic as `/items/next`). Can be limited to items that fit in a given length. |
 | `list_items`, `get_item`, `list_completed` | Look up items. |
-| `add_item`, `update_item` | Add or change items. |
+| `add_item`, `update_item` | Add or change items. For non-task items, `add_item` can read the title from the web page at `uri`. |
 | `complete_item`, `reopen_item` | Check an item off, or undo that. |
 
 Items are shown to agents with `completedAt` in place of `deletedAt`. Items can't be hard-deleted through MCP.
+
+If `add_item` gets a non-task item with an HTTP(S) `uri` and no `title`, the server requests the page and uses its `<title>`. If that doesn't work (e.g. it isn't HTML, or the site blocks the request), the agent is told to guess the title instead. Only public addresses are requested, so it can't be used to reach the server's internal network.
 
 Prompts: `plan_my_day`, `what_to_consume`, and `review_week`.
 
