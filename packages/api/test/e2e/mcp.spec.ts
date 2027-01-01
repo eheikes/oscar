@@ -2,11 +2,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { AddressInfo } from 'node:net'
 import request from 'supertest'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../../src/app.js'
 import { getConfig } from '../../src/config.js'
 import { getDatabaseConnection } from '../../src/database.js'
+import { fetchPageTitle } from '../../src/page-title.js'
 import { createMockToken } from './helpers/auth.js'
+
+vi.mock('../../src/page-title.js', () => ({ fetchPageTitle: vi.fn() }))
 
 const accept = 'application/json, text/event-stream'
 const config = getConfig()
@@ -36,6 +39,7 @@ describe('MCP endpoint', () => {
   const db = getDatabaseConnection()
 
   beforeEach(async () => {
+    vi.mocked(fetchPageTitle).mockReset().mockResolvedValue(null)
     await db('item_labels').delete()
     await db('items').delete()
   })
@@ -194,6 +198,43 @@ describe('MCP endpoint', () => {
 
       const reopened = await callTool('reopen_item', { id })
       expect(reopened.structuredContent.completedAt).toBeNull()
+    })
+
+    it('should use the web page title for non-task items without a title', async () => {
+      vi.mocked(fetchPageTitle).mockResolvedValue('An Article')
+      const uri = 'https://example.com/article'
+      const added = await callTool('add_item', { type: 'read', uri })
+      expect(added.structuredContent).toMatchObject({ title: 'An Article', type: 'read', uri })
+      expect(fetchPageTitle).toHaveBeenCalledWith(uri)
+    })
+
+    it('should not read the web page if there is a title', async () => {
+      const added = await callTool('add_item', { title: 'Mine', type: 'read', uri: 'https://example.com/article' })
+      expect(added.structuredContent.title).toBe('Mine')
+      expect(fetchPageTitle).not.toHaveBeenCalled()
+    })
+
+    it('should ask the agent to guess if the title cannot be read', async () => {
+      const unreadable = await callTool('add_item', { type: 'read', uri: 'https://example.com/file.pdf' })
+      expect(unreadable.isError).toBe(true)
+      expect(unreadable.content[0].text).toContain('Could not read a title from the URI')
+      expect(unreadable.content[0].text).toContain('best guess')
+
+      vi.mocked(fetchPageTitle).mockClear()
+      for (const args of [{ type: 'read' }, { type: 'read', uri: 'ftp://example.com/file' }]) {
+        const result = await callTool('add_item', args)
+        expect(result.isError).toBe(true)
+        expect(result.content[0].text).toContain('best guess')
+      }
+      expect(fetchPageTitle).not.toHaveBeenCalled()
+      expect(await db('items')).toEqual([])
+    })
+
+    it('should require a title for tasks', async () => {
+      const result = await callTool('add_item', { type: 'task', uri: 'https://example.com/' })
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toBe('Tasks need a title')
+      expect(fetchPageTitle).not.toHaveBeenCalled()
     })
 
     it('should add subtasks and show their counts', async () => {
