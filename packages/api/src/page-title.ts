@@ -87,7 +87,13 @@ const decode = (body: Buffer, contentType: string): string => {
 
 export const parseTitle = (html: string): string | null => {
   // Skip anything that looks like a title inside a comment or script.
-  const markup = html.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi, '')
+  const sanitizePattern = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>/gi
+  let markup = html
+  let previous: string
+  do {
+    previous = markup
+    markup = markup.replace(sanitizePattern, '')
+  } while (markup !== previous)
   const match = /<title(?:\s[^>]*)?>([\s\S]*?)<\/title\s*>/i.exec(markup)
   if (match === null) { return null }
   const title = decodeHTML(match[1]).replace(/[\s\0]+/g, ' ').trim()
